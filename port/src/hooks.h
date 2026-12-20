@@ -27,7 +27,7 @@ void SetWindowSize(u32 width, u32 height);
 /// Changes one of the options above while the game runs (the runner's --set, for tests: one
 /// player of a session at another frame rate once everyone is in, say; the app's in-game
 /// menu). Only options that the hooks read as the game runs can change: fps, refresh_rate,
-/// dither, render_flags_set, render_flags_clear, kick, target, skip, skip_panel, skip_hint,
+/// dither, render_flags_set, render_flags_clear, kick, target, focus, focus_turn, focus_y, skip, skip_panel, skip_hint,
 /// touch_overlay, quest_overlay, target_overlay (these redo the screen layout at once),
 /// hud_edges, the screen filters (bloom, motion_blur, depth_of_field, radial_blur, haze) and
 /// the trace_* options. Call it on the emulation thread. Returns false for any other key.
@@ -93,6 +93,12 @@ void AddCameraTurn(float yaw_degrees, float pitch_degrees);
 bool CameraTurnActive();
 /// A turn not taken yet is dropped (the mouse stopped being the camera).
 void ClearCameraTurn();
+
+/// Focus mode (mh4u.ini focus, focus_turn, focus_y): while the focus button is held the mouse
+/// camera turns slower (the camera input hook) and the app draws a crosshair at FocusCrosshairY()
+/// (0 top .. 1 bottom of the window, in the middle sideways). Safe from any thread.
+bool FocusActive();
+float FocusCrosshairY();
 
 /// How many of the port's hook points the code library loaded last didn't have (it was built
 /// with an older config/hooks.txt, so the options behind them don't work until it is rebuilt).

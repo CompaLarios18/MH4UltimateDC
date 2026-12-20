@@ -16,6 +16,7 @@
 #include "input_common/keyboard.h"
 #include "input_common/main.h"
 #include "speed.h"
+#include "ui/crosshair.h"
 #include "ui/fps_counter.h"
 #include "ui/hint.h"
 #include "ui/key_guides.h"
@@ -701,6 +702,10 @@ void Layer::Frame() {
     }
     if (!hint.Empty()) {
         DrawHint(hint, Port::Hooks::SkipHint() == 2);
+    }
+    // focus mode: the focus button is held and the game's camera takes the mouse
+    if (!menu_open && Port::Hooks::FocusActive() && Port::Hooks::CameraTurnActive()) {
+        DrawCrosshair(Port::Hooks::FocusCrosshairY());
     }
     if (fps_counter) {
         DrawFpsCounter(config.fps_counter);

@@ -111,6 +111,10 @@ struct Options {
                                // saves its pass at a high internal resolution, where it matters less)
     u32 kick_button = 0;    // kick / MH4U_KICK: 3DS button that kicks (the game's pad bits)
     u32 target_button = 0;  // target / MH4U_TARGET: 3DS button for the target camera panel
+    u32 focus_button = 0;   // focus / MH4U_FOCUS: 3DS button held for focus mode (a crosshair and a
+                            // slower mouse camera), 0 = off
+    float focus_turn = 0.4f;  // focus_turn / MH4U_FOCUS_TURN: the mouse camera's speed while focused
+    float focus_y = 0.45f;    // focus_y / MH4U_FOCUS_Y: the crosshair's height, 0 top .. 1 bottom
     u32 skip_button = 0x800;  // skip / MH4U_SKIP: 3DS button that taps the touch screen's Skip
                               // once a quest is complete (ZR unless set: the kick does nothing then)
     u32 skip_end_buttons = 0x400 | 0x800;  // skip_end / MH4U_SKIP_END: buttons held together to end
@@ -262,6 +266,12 @@ void Set(Options& o, const std::string& key, const std::string& value) {
         o.kick_button = PadBit(value);
     } else if (key == "target") {
         o.target_button = PadBit(value);
+    } else if (key == "focus") {
+        o.focus_button = PadBit(value);
+    } else if (key == "focus_turn") {
+        o.focus_turn = std::clamp(std::strtof(value.c_str(), nullptr), 0.05f, 1.0f);
+    } else if (key == "focus_y") {
+        o.focus_y = std::clamp(std::strtof(value.c_str(), nullptr), 0.0f, 1.0f);
     } else if (key == "skip") {
         o.skip_button = PadBit(value);
     } else if (key == "skip_end") {
@@ -336,6 +346,9 @@ Options LoadOptions(std::vector<std::string>& log) {
         {"MH4U_TRACE_PANELS", "trace_panels"},
         {"MH4U_KICK", "kick"},
         {"MH4U_TARGET", "target"},
+        {"MH4U_FOCUS", "focus"},
+        {"MH4U_FOCUS_TURN", "focus_turn"},
+        {"MH4U_FOCUS_Y", "focus_y"},
         {"MH4U_SKIP", "skip"},
         {"MH4U_SKIP_END", "skip_end"},
         {"MH4U_SKIP_END_HOLD", "skip_end_hold"},
@@ -743,6 +756,7 @@ constexpr u32 HUD_PANEL_STATE = 0x2a9;  // u8
 constexpr u8 PANELS_BIG = 2;
 constexpr u32 PANEL_BUSY = 0xac;        // u8 (panel manager)
 u32 target_held = 0;
+std::atomic<bool> focus_active{false};  // the focus button is held (FocusActive())
 // The skip after a quest (docs/research/second-screen.md, "Skipping the wait after a quest").
 // Once the quest is complete the touch screen shows "Skip" (the panel manager's fixed
 // button 0xb) while the scene of the monster's end plays, and a tap on it skips the scene;
@@ -899,6 +913,8 @@ void MhPadUpdate(RCtx* ctx, RFunc original) {
     }
     original(ctx);
     const u32 held = rd32(ctx, pad + SPAD_HELD);
+    focus_active.store(options.focus_button != 0 && (held & options.focus_button) != 0,
+                       std::memory_order_relaxed);
     if (options.kick_button && (held & options.kick_button)) {
         wr32(ctx, pad + SMHPAD_INJECTED, rd32(ctx, pad + SMHPAD_INJECTED) | ACTION_KICK);
     }
@@ -1451,9 +1467,12 @@ void CameraTurnByInput(RCtx* ctx, RFunc original) {
     const u32 input = ctx->r[1];
     original(ctx);
     camera_hook_ran_at.store(SteadyNs(), std::memory_order_relaxed);
-    const float yaw_units = static_cast<float>(camera_turn_yaw.exchange(0.0)) * UNITS_PER_DEGREE * YAW_SIGN +
+    // focus mode: the mouse turns the camera slower, to put the crosshair on a part of a monster
+    const float focus = focus_active.load(std::memory_order_relaxed) ? options.focus_turn : 1.0f;
+    const float yaw_units = static_cast<float>(camera_turn_yaw.exchange(0.0)) * focus * UNITS_PER_DEGREE *
+                                YAW_SIGN +
                             camera_rest_yaw;
-    const float pitch_units = static_cast<float>(camera_turn_pitch.exchange(0.0)) * UNITS_PER_DEGREE *
+    const float pitch_units = static_cast<float>(camera_turn_pitch.exchange(0.0)) * focus * UNITS_PER_DEGREE *
                                   PITCH_SIGN +
                               camera_rest_pitch;
     const int yaw = static_cast<int>(yaw_units), pitch = static_cast<int>(pitch_units);
@@ -1620,6 +1639,10 @@ std::vector<std::string> Install(const RCodeInfo& info) {
     }
     if (options.target_button) {
         log.push_back(fmt::format("target camera on pad button {:04X}", options.target_button));
+    }
+    if (options.focus_button) {
+        log.push_back(fmt::format("focus mode on pad button {:04X} (mouse camera x{:.2f})", options.focus_button,
+                                  options.focus_turn));
     }
     if (options.skip_button) {
         log.push_back(fmt::format("skip after a quest on {} (a tap on the touch screen's button {})",
@@ -1839,12 +1862,20 @@ int SkipHint() {
     return options.skip_hint;
 }
 
+bool FocusActive() {
+    return focus_active.load(std::memory_order_relaxed);
+}
+
+float FocusCrosshairY() {
+    return options.focus_y;
+}
+
 bool SetOption(const std::string& key, const std::string& value) {
     // the options the hooks read each time they run; the others are applied once at start-up
     static constexpr std::string_view live[] = {
         "fps", "refresh_rate", "dither", "stereo_3d", "antialiasing", "render_flags_set", "render_flags_clear",
         "kick",
-        "target", "skip", "skip_panel", "skip_hint", "skip_end", "skip_end_hold", "touch_overlay",
+        "target", "focus", "focus_turn", "focus_y", "skip", "skip_panel", "skip_hint", "skip_end", "skip_end_hold", "touch_overlay",
         "quest_overlay", "target_overlay",
         "hud_edges", "trace_frames", "trace_layout", "trace_panels", "bloom", "motion_blur",
         "depth_of_field", "radial_blur", "haze", "trace_filters"};

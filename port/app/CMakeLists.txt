@@ -50,6 +50,8 @@ add_executable(mh4u
     # the in-game menu (Dear ImGui over the game) and the 3DS software keyboard
     ui/fps_counter.cpp
     ui/fps_counter.h
+    ui/crosshair.cpp
+    ui/crosshair.h
     ui/hint.cpp
     ui/hint.h
     ui/key_guides.cpp
